@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" data-f="0">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piano Note Tutor</title>
+<meta name="claude:search" content="A piano note trainer drawn like an animator's rough sketch, with wiggly pencil lines and a small note character called Crotchet. Play an on-screen piano, take short lessons on keys and the treble and bass staff, drill note reading and ear training, follow simple songs, and see which notes need work. Also: sight reading practice, music flashcards, learn piano notes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shantell+Sans:wght,BNCE,INFM@300..800,-100..100,0..100&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand boil" href="#play">Piano Note Tutor</a>
+  <nav aria-label="Main">
+    <a href="#play">Play</a><a href="#learn">Learn</a><a href="#practice">Practice</a><a href="#songs">Songs</a><a href="#progress">Progress</a>
+  </nav>
+  <div class="tools">
+    <button id="wiggle" type="button" aria-pressed="true">Wiggle on</button>
+    <button id="sound" type="button" aria-pressed="true">Sound on</button>
+  </div>
+</header>
+<main id="main" tabindex="-1"></main>
+<script src="sketch.js"></script>
+<script src="music.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
