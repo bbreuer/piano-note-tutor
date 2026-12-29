@@ -1,4 +1,5 @@
 // Sketch engine: every path is redrawn three times with fresh jitter, and the page flips between the drawings.
+const phone = matchMedia('(max-width:820px),(max-height:500px)'); // same query as phone.css
 const NS = 'http://www.w3.org/2000/svg';
 const ruler = document.createElementNS(NS, 'path');
 const sampled = new Map();
@@ -69,6 +70,12 @@ function paint(el) {
     el.prepend(svg);
   }
   if (el.dataset.sk === 'sheet') {
+    if (phone.matches) { // edge to edge on phones, with small peg holes when the tabs are showing
+      const c = w / 2, holes = !document.body.classList.contains('focus') && innerHeight > 790;
+      svg.innerHTML = paperFill(-3, 2, w + 6, h + 2) + S(`M-5 3L${w + 5} 3M-5 ${h - 1}L${w + 5} ${h - 1}`, 'ink', { step: 36, w: 2.6, a: 1.3 }) +
+        (holes ? S(ell(c, 19, 7), 'hole', { step: 7, w: 2 }) + [-1, 1].map(k => S(rect(c + k * w * .27 - 18, 14, 36, 10), 'hole', { step: 7, w: 2 })).join('') : '');
+      return;
+    }
     const c = w / 2, y = 31, sp = Math.min(150, w * .3), slot = x => rect(x - 24, y - 6, 48, 12);
     svg.innerHTML = `<g transform="rotate(.5 ${c} ${h})">${paperFill(9, 7, w - 14, h - 8)}${S(box(9, 7, w - 14, h - 8), 'ink', { step: 45, w: 1.5 })}</g>` +
       paperFill(3, 3, w - 8, h - 8) + S(box(3, 3, w - 8, h - 8, 5), 'ink', { step: 38, w: 2.6, a: 1.4 }) +

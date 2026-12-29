@@ -58,7 +58,22 @@ const link = (href, text, go) => `<a class="btn ${go ? 'go' : ''}" data-sk href=
 const button = (id, text, go) => `<button type="button" id="${id}" class="btn ${go ? 'go' : ''}" data-sk>${text}</button>`;
 const nextLesson = () => { const i = LESSONS.findIndex((_, i) => !(store.lessons[i] >= 2)); return i < 0 ? LESSONS.length - 1 : i; };
 const canMidi = () => !!navigator.requestMIDIAccess && (document.permissionsPolicy || document.featurePolicy)?.allowsFeature?.('midi') !== false;
-const render = html => { main.innerHTML = html; frameWatch.observe(main); deco(main); };
+const render = html => { main.innerHTML = html; deco(main); };
+let inDrill = false;
+function setView(v) { // lessons, drills and songs fill the whole screen on phones
+  const b = document.body; b.dataset.view = v; b.classList.toggle('focus', ['lesson', 'drill', 'song'].includes(v));
+  inDrill = v === 'drill'; main.classList.remove('slidein'); void main.offsetWidth; main.classList.add('slidein'); main.scrollTop = 0; scrollTo(0, 0);
+}
+// On phones, trim the piano to the part a lesson needs so the keys are as big as possible
+function keysFor(cfg) {
+  if (!phone.matches || cfg.kb[1] - cfg.kb[0] < 13) return cfg.kb;
+  const ms = [...cfg.pool.map(p => p.m), ...(cfg.steps || []).flatMap(s => s.play.map(x => x.m || x))];
+  let lo = Math.min(...ms), hi = Math.max(...ms);
+  while (![0, 5].includes(pc(lo)) && lo > cfg.kb[0]) lo--;
+  while (![0, 4, 11].includes(pc(hi)) && hi < cfg.kb[1]) hi++;
+  return [lo, hi];
+}
+const turnOnSound = () => { if (!soundOn) $('#sound').click(); };
 
 /* ---------- Play ---------- */
 function viewPlay() {
@@ -69,7 +84,7 @@ function viewPlay() {
     <div id="st"></div><div class="guy" id="guy"></div></div>
     <div id="kb"></div>
     <div class="row under"><label class="check"><input type="checkbox" id="labels" ${store.labels ? 'checked' : ''}> Show note names</label>
-    <p>You can also type a letter, A to G. Hold Shift for a sharp.</p>
+    <p class="typing">You can also type a letter, A to G. Hold Shift for a sharp.</p>
     ${canMidi() ? '<button type="button" class="link" id="midi">Connect a MIDI piano</button>' : ''}</div>`);
   let trail = [], calm;
   const draw = () => {
@@ -107,15 +122,15 @@ function viewLearn() {
 }
 
 function viewLesson(i) {
-  const L = LESSONS[i]; let step = 0;
+  const L = LESSONS[i], range = keysFor(L); let step = 0;
   const show = () => {
     const s = L.steps[step], seq = s.play.map(x => typeof x === 'number' ? { m: x } : x); let at = 0;
     render(`<div class="top"><h1>${L.t}</h1><a class="link" href="#learn">All lessons</a></div>
       <div class="stage"><div class="prompt"><div id="st" style="width:100%"></div></div>
       <div class="side" style="grid-template-columns:1fr"><div class="guy" id="guy"></div></div></div>
-      <div class="stack" style="gap:12px;margin-bottom:14px"><h2 aria-live="polite">${s.h}</h2><p>${s.p}</p></div><div id="kb"></div>
-      <div class="row" style="margin-top:14px">${step ? button('back', 'Back') : ''}${button('next', step < L.steps.length - 1 ? 'Next' : 'Start the ten questions')}<button type="button" class="link" id="skip">Skip to the questions</button></div>`);
-    const kb = new Keyboard($('#kb'), { lo: L.kb[0], hi: L.kb[1], labels: true, onKey: m => current.note(m) });
+      <div class="stack" style="gap:8px;margin-bottom:8px"><h2 aria-live="polite">${s.h}</h2><p>${s.p}</p></div><div id="kb"></div>
+      <div class="row steps" style="margin-top:6px">${step ? button('back', 'Back') : ''}${button('next', step < L.steps.length - 1 ? 'Next' : 'Start the ten questions')}<button type="button" class="link" id="skip">Skip to the questions</button></div>`);
+    const kb = new Keyboard($('#kb'), { lo: range[0], hi: range[1], labels: true, onKey: m => current.note(m) });
     const draw = mood => {
       $('#st').innerHTML = staffSVG({ clef: L.clef, notes: seq.map((q, j) => ({ ...q, state: j === at ? 'lit' : j > at ? 'ghost' : '' })), w: 380, label: seq.map(q => nameOf(q.m, q.a)).join(', ') });
       $('#guy').innerHTML = crotchet(mood); kb.clear(); if (seq[at]) { kb.mark(seq[at].m, 'lit'); kb.show(seq[at].m); }
@@ -148,7 +163,7 @@ function viewPractice() {
   render(`<div class="stack" style="gap:30px"><div><h1 class="boil">Set up a practice round</h1><p style="margin-top:10px">Notes you miss come back more often.</p></div>
     ${set('mode', 'What to practice', MODES)}${set('clef', 'Which staff', CLEFS)}${set('len', 'How long', LENS)}
     <label class="check"><input type="checkbox" id="sharps" ${o.sharps ? 'checked' : ''}> Include sharps and flats</label>
-    <div class="row">${button('start', 'Start practice', 1)}<p id="best"></p></div></div>`);
+    <div class="row begin">${button('start', 'Start practice', 1)}<p id="best"></p></div></div>`);
   const sync = () => {
     $('#f-clef').hidden = !['read', 'letter'].includes(o.mode);
     const b = store.best[bestKey(o)]; $('#best').textContent = o.len === '60' ? (b ? `Your best dash with these settings: ${b}` : 'No dash score with these settings yet.') : '';
@@ -167,9 +182,10 @@ function practice(o, pool) {
 /* ---------- The question engine ---------- */
 const statId = (type, q) => type === 'read' || type === 'letter' ? 'r' + q.m + (q.a || '') : (type === 'ear' ? 'e' : 'k') + pc(q.m);
 function drill(cfg) {
-  cleanup.forEach(f => f()); cleanup = [];
+  cleanup.forEach(f => f()); cleanup = []; cfg = { ...cfg, kb: keysFor(cfg) }; setView('drill');
+  try { if (!history.state?.drill) history.pushState({ drill: true }, ''); } catch {} // so the phone's back gesture leaves the drill
   const log = [], missed = new Map(); let q, type, tries, last, kb, layout = '', locked = false, left = cfg.time, over = false;
-  render(`<div class="top"><h1>${cfg.t}</h1><div class="cells" id="cells"></div><button type="button" class="link" id="stop">${cfg.len === Infinity ? 'Stop and see results' : 'Quit'}</button></div>
+  render(`<div class="top"><h1>${cfg.t}</h1><div class="cells" id="cells"></div><button type="button" class="link" id="stop">${cfg.len === Infinity ? 'Stop' : 'Quit'}</button></div>
     <div class="stage"><div class="prompt" id="prompt"></div><div class="side"><div class="guy" id="guy"></div><div class="bubble" data-sk><span id="say" aria-live="polite"></span></div></div></div><div id="answer"></div>`);
   const say = (t, mood) => { $('#say').textContent = t; $('#guy').innerHTML = crotchet(mood); };
   const score = () => log.filter(Boolean).length;
@@ -199,7 +215,7 @@ function drill(cfg) {
       }
       if (type === 'key') P.innerHTML = '<div id="kb" style="width:100%"></div>';
       if (type !== 'letter') kb = new Keyboard($('#kb'), { lo: cfg.kb[0], hi: cfg.kb[1], quiet: type === 'key', height: type === 'key' ? 170 : 200, onKey: m => current.note(m) });
-      if (type === 'ear') { P.innerHTML = `<p>First you hear C, then the mystery note.</p>${button('replay', 'Hear it again', 1)}`; deco(P); $('#replay').onclick = hear; }
+      if (type === 'ear') { P.innerHTML = `<p>First you hear C, then the mystery note.</p>${button('replay', 'Hear it again', 1)}`; deco(P); $('#replay').onclick = () => { turnOnSound(); hear(); }; }
     }
     kb?.clear(); $$('.on,.no', A).forEach(b => b.classList.remove('on', 'no'));
     if (type === 'read' || type === 'letter') P.innerHTML = staffSVG({ clef: cfg.clef, notes: [{ ...q }], w: cfg.clef === 'grand' ? 360 : 300, label: 'A note on the ' + (cfg.clef === 'grand' ? 'grand' : cfg.clef) + ' staff' });
@@ -209,13 +225,14 @@ function drill(cfg) {
     say({ read: 'Which key plays this note?', letter: 'What is this note called?', key: 'What is the yellow key called?', find: `Press any ${label()}.`, ear: 'Which key was that?' }[type], 'think');
     cells();
   }
-  const hear = () => { hush(); playNote(60, 1); playNote(q.m, 1.6, .9); if (!soundOn) say('Sound is off. Turn it on at the top to hear the note.', 'think'); };
+  const hear = () => { hush(); playNote(60, 1); playNote(q.m, 1.6, .9); if (!soundOn) say('Sound is off. Tap Hear it again to turn it on.', 'think'); };
 
   function answer(v, letter) {
     if (locked || over) return;
     const anyOctave = letter || type === 'find' || byLetter(), ok = anyOctave ? pc(v) === pc(q.m) : v === q.m;
     if (letter) { if (ok) playNote(q.m); const b = $(`[data-p="${pc(v)}"]`); b?.classList.add(ok ? 'on' : 'no'); }
     else { playNote(v); kb?.tap(v); kb?.mark(v, ok ? 'lit' : 'bad'); }
+    if (!ok) buzz([25, 40, 25]);
     if (ok) {
       locked = true;
       const good = tries === 0, id = statId(type, q), s = store.notes[id] ||= { n: 0, s: 0 };
@@ -245,8 +262,8 @@ function drill(cfg) {
   if (cfg.time) { const t = setInterval(() => { left--; cells(); if (left <= 0) finish(); }, 1000); cleanup.push(() => clearInterval(t)); }
 
   function finish() {
-    over = true; cleanup.forEach(f => f()); cleanup = []; current = {};
-    const right = score(), total = log.length; if (!total) return void (cfg.lesson != null ? location.hash = 'learn' : viewPractice());
+    over = true; setView('result'); cleanup.forEach(f => f()); cleanup = []; current = {};
+    const right = score(), total = log.length; if (!total) return void (cfg.lesson != null ? location.hash = 'learn' : route());
     const pct = right / total, st = pct >= .9 ? 3 : pct >= .7 ? 2 : pct >= .4 ? 1 : 0;
     let note = pct >= .9 ? 'These notes are yours.' : pct >= .7 ? 'Solid. One more round would lock it in.' : 'These are still new. Another round will help.';
     if (cfg.lesson != null) { store.lessons[cfg.lesson] = Math.max(store.lessons[cfg.lesson] || 0, st); save(); }
@@ -259,10 +276,9 @@ function drill(cfg) {
     if ($('#misses')) $('#misses').onclick = () => { const redo = () => drill({ ...cfg, types: [...new Set(miss.map(x => x.type))], pool: miss.map(x => x.q), lesson: null, best: null, time: 0, len: 10, again: redo }); redo(); };
     main.focus({ preventScroll: true }); scrollTo(0, 0);
   }
-  $('#stop').onclick = () => cfg.len === Infinity ? finish() : location.hash === '#practice' ? viewPracticeFresh() : location.hash = 'learn';
+  $('#stop').onclick = () => cfg.len === Infinity ? finish() : cfg.lesson == null ? route() : location.hash = 'learn';
   ask();
 }
-const viewPracticeFresh = () => { cleanup.forEach(f => f()); cleanup = []; current = {}; viewPractice(); };
 
 /* ---------- Songs ---------- */
 function viewSongs() {
@@ -288,7 +304,7 @@ function viewSong(i) {
   $('#help').onchange = () => draw(at);
   $('#listen').onclick = () => {
     if (timers.length) return stopListening();
-    let t = 0; $('#listen').lastChild.textContent = 'Stop'; say(soundOn ? 'Listen first.' : 'Sound is off. Turn it on at the top to listen.', 'sing');
+    turnOnSound(); let t = 0; $('#listen').lastChild.textContent = 'Stop'; say('Listen first.', 'sing');
     notes.forEach((x, k) => { timers.push(later(() => { draw(k); playNote(x.m, Math.max(.6, x.dur * .6)); kb.tap(x.m); }, t)); t += x.dur * 480; });
     timers.push(later(() => stopListening, t));
   };
@@ -296,7 +312,7 @@ function viewSong(i) {
     if (timers.length) stopListening();
     playNote(m); kb.tap(m); clearTimeout(calm);
     if (at >= notes.length) return;
-    if (m !== notes[at].m) { slips++; kb.mark(m, 'bad'); say(`That was ${bothNames(m)}. The yellow note is ${m < notes[at].m ? 'higher' : 'lower'}.`, 'oops'); return; }
+    if (m !== notes[at].m) { slips++; buzz([25, 40, 25]); kb.mark(m, 'bad'); say(`That was ${bothNames(m)}. The yellow note is ${m < notes[at].m ? 'higher' : 'lower'}.`, 'oops'); return; }
     at++; draw(at);
     if (at === notes.length) say(slips ? `You played the whole song, with ${slips} slip${slips > 1 ? 's' : ''}. Start over to try for a clean run.` : 'A clean run, start to finish!', 'happy');
     else { say(`${nameOf(m)}. ${notes.length - at} to go.`, 'sing'); calm = later(() => $('#guy').innerHTML = crotchet('idle'), 500); }
@@ -305,6 +321,13 @@ function viewSong(i) {
 }
 
 /* ---------- Progress ---------- */
+let installer = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; if (document.body.dataset.view === 'progress') viewProgress(); });
+function installHelp() {
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return '';
+  if (installer) return `<div class="row"><p>Keep Crotchet on your home screen. It works offline too.</p>${button('install', 'Install the app')}</div>`;
+  return /iPhone|iPad/.test(navigator.userAgent) && self === top ? '<p>Keep Crotchet on your home screen: tap Share in Safari, then Add to Home Screen. It works offline too.</p>' : '';
+}
 const level = s => !s ? 0 : s.s >= 4 ? 3 : s.s >= 2 ? 2 : 1;
 function viewProgress() {
   const reading = Object.entries(store.notes).filter(([k]) => k[0] === 'r').map(([k, s]) => ({ m: parseInt(k.slice(1)), a: k.match(/[sf]$/)?.[0], s }));
@@ -316,12 +339,14 @@ function viewProgress() {
     <div><h2>Reading notes on the staff</h2><div id="k1"></div></div>
     ${weak.length ? `<div class="row">${button('weak', `Practice ${weak.map(x => nameOf(x.m, x.a)).filter((x, i, a) => a.indexOf(x) === i).join(', ')}`, 1)}<p>Your least certain notes right now.</p></div>` : link('#practice', 'Start practice', 1)}
     <div class="two"><div><h2>Knowing the keys</h2><div id="k2"></div></div><div><h2>Hearing notes</h2><div id="k3"></div></div></div>
+    ${installHelp()}
     <div class="row" id="wipe"><button type="button" class="link" id="reset">Erase all progress</button></div></div>`);
   const k1 = new Keyboard($('#k1'), { lo: 36, hi: 84, labels: true, onKey: m => { playNote(m); k1.tap(m); } });
   for (let m = 36; m <= 84; m++) { const ls = ['', 's', 'f'].map(a => level(store.notes['r' + m + a])).filter(Boolean); if (ls.length) k1.mark(m, 'l' + Math.min(...ls)); }
   ['k', 'e'].forEach((g, i) => { const k = new Keyboard($('#k' + (i + 2)), { lo: 60, hi: 71, labels: true, height: 150, onKey: m => { playNote(m); k.tap(m); } }); for (let p = 0; p < 12; p++) { const l = level(store.notes[g + p]); if (l) k.mark(60 + p, 'l' + l); } });
   current = { ref: 60, note: m => { playNote(m); k1.tap(m); } };
   if ($('#weak')) $('#weak').onclick = () => { const p = weak.map(({ m, a }) => ({ m, a })), clef = p.every(x => x.m >= 60) ? 'treble' : p.every(x => x.m <= 60) ? 'bass' : 'grand'; practice({ mode: 'read', clef, len: '10' }, p); };
+  if ($('#install')) $('#install').onclick = async () => { installer.prompt(); await installer.userChoice; installer = null; viewProgress(); };
   $('#reset').onclick = () => {
     $('#wipe').innerHTML = `<p>Erase every star, score and note? This can't be undone.</p>${button('yes', 'Erase')}${button('no', 'Keep it')}`; deco($('#wipe'));
     $('#yes').onclick = () => { store = fresh(); save(); viewProgress(); }; $('#no').onclick = viewProgress; $('#no').focus();
@@ -333,12 +358,13 @@ const near = (p, ref) => { let m = p + 12 * Math.round((ref - p) / 12); return m
 function route() {
   cleanup.forEach(f => f()); cleanup = []; current = {}; main.oninput = null;
   const [v, id] = location.hash.slice(1).split('-'), i = id - 1;
+  setView(v === 'lesson' && LESSONS[i] || v === 'song' && SONGS[i] || ['learn', 'practice', 'songs', 'progress'].includes(v) ? v : 'play');
   if (v === 'lesson' && LESSONS[i]) viewLesson(i); else if (v === 'song' && SONGS[i]) viewSong(i);
   else ({ learn: viewLearn, practice: viewPractice, songs: viewSongs, progress: viewProgress }[v] || viewPlay)();
   const tab = { lesson: 'learn', song: 'songs' }[v] || v || 'play';
   $$('nav a').forEach(a => { const on = a.hash === '#' + tab; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-  scrollTo(0, 0);
 }
+addEventListener('popstate', () => setTimeout(() => { if (inDrill && !history.state?.drill) route(); }));
 addEventListener('hashchange', () => { route(); main.focus({ preventScroll: true }); });
 $$('nav a').forEach(a => a.addEventListener('click', () => { if (a.hash === location.hash) route(); }));
 addEventListener('keydown', e => {
@@ -356,7 +382,14 @@ $('#sound').onclick = () => { soundOn = !soundOn; store.sound = soundOn; if (!so
 if (typeof store.wiggle === 'boolean') wiggling = store.wiggle;
 if (typeof store.sound === 'boolean') soundOn = store.sound;
 syncTools();
-main.dataset.sk = 'sheet';
-$$('nav a').forEach(a => a.dataset.sk = '');
-deco(document.querySelector('header'));
+const ICONS = [
+  S(rect(3, 4, 30, 26), 'wfill', { w: 2.2, a: .6 }) + S('M13 17L13 30M23 17L23 30', 'ink', { w: 2, a: .4 }) + S('M13 5L13 16M23 5L23 16', 'ink', { w: 6, a: .3 }),
+  S('M5 7Q13 3 18 8Q24 3 31 7L31 28Q24 24 18 29Q12 24 5 28Z', 'wfill', { w: 2.2, a: .5, step: 7 }) + S('M18 9L18 28', 'ink', { w: 2, a: .4 }),
+  S(ell(18, 18, 13), 'wfill', { w: 2.2, a: .6, step: 8 }) + S(ell(18, 18, 7), 'ink', { w: 2, a: .4, step: 6 }) + S(ell(18, 18, 2), 'solid', { a: .2, step: 4 }),
+  S(ell(9, 27, 5, 3.6, -.3) + ell(26, 24, 5, 3.6, -.3), 'solid', { a: .4, step: 5 }) + S('M13 26L13 7L30 4L30 23', 'ink', { w: 3, a: .5, step: 9 }),
+  S('M18 3L22 13L33 14L25 21L28 32L18 26L8 32L11 21L3 14L14 13Z', 'wfill', { w: 2.2, a: .4, step: 5 })];
+$$('nav a').forEach((a, i) => { a.dataset.sk = ''; a.insertAdjacentHTML('afterbegin', `<svg class="ico" viewBox="0 0 36 34" aria-hidden="true">${ICONS[i]}</svg>`); });
+deco(document);
+phone.addEventListener('change', () => { paint($('.sheet')); });
+if ('serviceWorker' in navigator && /^http/.test(location.protocol) && self === top) navigator.serviceWorker.register('sw.js').catch(() => {});
 route();

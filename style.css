@@ -1,5 +1,6 @@
 /* Animator's desk: non-photo blue ground, white animation paper, graphite, red pencil, yellow crayon */
 :root{color-scheme:light;--desk:#5db7ea;--paper:#fffffb;--ink:#2a2b36;--blue:#5fb4e6;--deep:#0f5f92;--red:#e2402f;--redink:#bb2b1c;--yel:#ffd43b}
+@font-face{font-family:"Shantell Sans";src:url(shantell-sans.woff2) format("woff2");font-weight:300 800;font-display:swap}
 *{box-sizing:border-box;min-width:0}
 html{background:var(--desk)}
 body{margin:0;color:var(--ink);font:500 17px/1.5 "Shantell Sans","Comic Sans MS","Segoe Print",cursive;font-variation-settings:"INFM" 30;overflow-x:clip;min-height:100vh}
@@ -31,16 +32,19 @@ header{max-width:1240px;margin:auto;padding:18px 24px 8px;display:flex;flex-wrap
 .brand{font-size:27px;font-weight:800;text-decoration:none;line-height:1.2}
 nav{display:flex;flex-wrap:wrap;gap:9px;flex:1}
 nav a{padding:9px 13px;text-decoration:none;font-weight:600;position:relative}
-nav a:hover{text-decoration:underline wavy 2px;text-underline-offset:5px}
+@media(hover:hover){nav a:hover{text-decoration:underline wavy 2px;text-underline-offset:5px}}
 .tools{display:flex;gap:2px}
 .tools button{min-height:44px;padding:6px 10px;font-size:15px}
 .tools button[aria-pressed=false]{text-decoration:line-through 2px}
 
-main{position:relative;max-width:1240px;margin:8px auto 48px;padding:66px 44px 44px}
+.ico{display:none}
+[hidden]{display:none!important}
+.sheet{position:relative;max-width:1240px;margin:8px auto 48px;padding:66px 44px 44px}
 [data-sk]{position:relative;isolation:isolate}
 .sk{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 .sk .ht{display:none}
-.on>.sk .ht,.go>.sk .ht,label:has(:checked)>.sk .ht,a:hover>.sk .ht,button:not(:disabled):hover>.sk .ht{display:inline}
+.on>.sk .ht,.go>.sk .ht,label:has(:checked)>.sk .ht,a:active>.sk .ht,button:active>.sk .ht{display:inline}
+@media(hover:hover){a:hover>.sk .ht,button:not(:disabled):hover>.sk .ht{display:inline}}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:10px 22px;font-weight:700;text-decoration:none;text-align:center}
 .btn:active{transform:translateY(2px)}
 .row{display:flex;flex-wrap:wrap;gap:14px 18px;align-items:center}
@@ -55,7 +59,9 @@ main{position:relative;max-width:1240px;margin:8px auto 48px;padding:66px 44px 4
 .guy svg{width:100%}
 .kb{overflow-x:auto;overflow-y:hidden;padding:8px 6px 14px;margin:0 -6px;scrollbar-color:var(--blue) transparent}
 .kb svg{margin:auto}
-.slide{font-size:15px;text-align:center}
+.strip{position:relative;height:40px;padding:8px 0;cursor:grab;touch-action:none;flex:none}
+.strip svg{width:100%;height:24px}
+.strip i{position:absolute;top:4px;height:32px;border:3px solid var(--red);border-radius:7px 10px 6px 9px;pointer-events:none}
 .under{margin-top:8px;justify-content:space-between;font-size:15.5px}
 .check{display:inline-flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
 .check input{width:22px;height:22px;accent-color:var(--deep)}
@@ -63,7 +69,7 @@ main{position:relative;max-width:1240px;margin:8px auto 48px;padding:66px 44px 4
 .key{cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none;outline:none}
 .key .face{stroke:var(--ink)} .key.w .face{fill:#fff} .key.b .face{fill:var(--ink)}
 .key text{font-weight:700;text-anchor:middle;pointer-events:none;fill:var(--ink)} .key.b text{fill:#fff}
-.key.w:hover .face{fill:#e6f4fc} .key.b:hover .face{fill:#494b5c}
+@media(hover:hover){.key.w:hover .face{fill:#e6f4fc} .key.b:hover .face{fill:#494b5c}}
 .key.down{transform:translateY(5px)}
 .key.down .face,.key.lit .face{fill:var(--yel)!important}
 .key.bad .face{fill:var(--red)!important}
@@ -125,9 +131,6 @@ legend{font-size:22px;font-weight:800;padding:0;margin-bottom:12px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:30px}
 
 @media(max-width:820px){
- header{padding:12px 14px 4px;gap:0 12px}.brand{flex:1;font-size:19px;white-space:nowrap}nav{gap:4px;order:3;flex-basis:100%;justify-content:space-between}nav a{padding:10px 5px;font-size:16px}
- .tools button{font-size:14px;padding:6px}
- main{padding:56px 18px 30px;margin:6px 6px 30px}
  .hero{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px 14px}.hero .txt{grid-column:1/-1}
  .list,.two{grid-template-columns:minmax(0,1fr)}
  .stage{grid-template-columns:minmax(0,1fr);gap:8px}.prompt{min-height:0}

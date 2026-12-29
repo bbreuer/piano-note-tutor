@@ -8,14 +8,19 @@ const bothNames = m => isBlack(m) ? `${SHARP[pc(m)]}/${FLAT[pc(m)]}` : SHARP[pc(
 const stepOf = (m, a) => 'CDEFGAB'.indexOf(nameOf(m, a)[0]) + 7 * (Math.floor(m / 12) - 1); // staff position
 
 let soundOn = true, audio, out;
+try { navigator.audioSession.type = 'playback'; } catch {} // iPhone: play even when the silent switch is on
+function wakeAudio() {
+  audio ||= new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  if (audio.state !== 'running') audio.resume().catch(() => {});
+}
+// Phones only unlock sound when a finger lifts, and pause it again when you leave the app
+for (const t of ['touchend', 'click']) addEventListener(t, () => { if (soundOn) try { wakeAudio(); } catch {} }, { passive: true });
+const buzz = p => { try { navigator.vibrate?.(p); } catch {} };
 function playNote(m, dur = 1.6, when = 0) {
   if (!soundOn) return;
   try {
-    if (!audio) {
-      audio = new (window.AudioContext || window.webkitAudioContext)();
-      out = audio.createDynamicsCompressor(); out.connect(audio.destination);
-    }
-    if (audio.state === 'suspended') audio.resume();
+    wakeAudio();
+    if (!out) { out = audio.createDynamicsCompressor(); out.connect(audio.destination); }
     const t = audio.currentTime + when, f = 440 * 2 ** ((m - 69) / 12), g = audio.createGain();
     g.connect(out); g.gain.setValueAtTime(.32, t); g.gain.setValueAtTime(.32, t + dur * .7); g.gain.linearRampToValueAtTime(0, t + dur);
     [1, .55, .3, .16, .09, .05].forEach((v, i) => { // each overtone dies away faster than the last, like a string
@@ -26,7 +31,7 @@ function playNote(m, dur = 1.6, when = 0) {
     });
   } catch (e) { console.warn('No sound available', e); }
 }
-function hush() { if (audio) { const old = audio; audio = null; old.close(); } }
+function hush() { out?.disconnect(); out = null; } // keep the audio session: iPhones won't start a new one without a tap
 
 const TREBLE = 'M2 5C-5 5 -6 -5 1 -6C9 -7 12 2 8 7C4 12 -8 12 -11 3C-14 -8 -4 -15 2 -22C8 -28 9 -38 5 -42C1 -42 -2 -34 -1 -26L5 14C6 22 -3 24 -6 19';
 const BASS = 'M-7 1C-8 -7 0 -11 6 -9C14 -6 13 6 8 13C4 19 -3 24 -9 27';
@@ -83,7 +88,8 @@ function whereIs(m, a, clef) {
 
 // Playable keyboard. onKey(midi) is called on every press.
 class Keyboard {
-  constructor(el, { lo, hi, labels = false, quiet = false, height = 200, onKey }) {
+  constructor(el, { lo, hi, labels = false, quiet = false, height = 200, onKey: press }) {
+    const onKey = press && (m => { buzz(8); press(m); });
     Object.assign(this, { el, lo, hi, height, onKey });
     el.classList.add('kb'); el.classList.toggle('nolabels', !labels); el.classList.toggle('quiet', quiet);
     this.marks = {};
@@ -91,12 +97,9 @@ class Keyboard {
     this.draw(); this.ro.observe(el);
     el.addEventListener('pointerdown', e => {
       const k = e.target.closest('.key'); if (!k || e.button) return;
-      // A finger may be starting a sideways scroll, so wait for it to lift in that case
-      if (e.pointerType === 'touch' && el.scrollWidth > el.clientWidth + 4) { this.wait = k; return; }
       onKey?.(+k.dataset.m);
     });
-    el.addEventListener('pointerup', e => { if (this.wait && e.target.closest('.key') === this.wait) onKey?.(+this.wait.dataset.m); this.wait = null; });
-    el.addEventListener('pointercancel', () => this.wait = null);
+    el.addEventListener('scroll', () => this.window(), { passive: true });
     el.addEventListener('keydown', e => {
       const k = e.target.closest('.key'); if (!k) return;
       const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
@@ -109,7 +112,7 @@ class Keyboard {
     const whites = all.filter(m => !isBlack(m)), W = this.el.clientWidth - 12;
     if (W < 50 || W === this.W) return;
     const first = !this.W; this.W = W;
-    const kw = Math.max(40, Math.min(92, W / whites.length)), h = this.height, bw = kw * .6, bh = h * .6;
+    const kw = Math.max(!phone.matches ? 40 : this.el.classList.contains('quiet') ? 20 : 36, Math.min(92, W / whites.length)), h = phone.matches ? Math.round(Math.max(118, Math.min(250, innerHeight * (innerHeight > 790 ? .29 : innerHeight > 500 ? .25 : .34))) * this.height / 200) : this.height, bw = kw * .6, bh = h * .6;
     const key = (m, x, y, w, hh, b) => `<g class="key ${b ? 'b' : 'w'}" data-m="${m}" role="button" tabindex="${m === this.lo ? 0 : -1}" aria-label="${bothNames(m)}${Math.floor(m / 12) - 1}">` +
       S(rect(x, y, w, hh), 'face', { w: 2.6, a: 1.1, step: 17 }) + (b ? S(`M${x + w * .25} ${y + 10}L${x + w * .25} ${y + hh - 22}`, 'rough', { w: 1.6, a: 1 }) : '') +
       (b ? `<text x="${x + w / 2}" y="${y + hh - 27}" font-size="${Math.min(14, kw * .27)}"><tspan>${SHARP[pc(m)]}</tspan><tspan x="${x + w / 2}" dy="16">${FLAT[pc(m)]}</tspan></text>`
@@ -118,8 +121,22 @@ class Keyboard {
       whites.map((m, i) => key(m, i * kw + 2, 3, kw, h, 0)).join('') +
       all.filter(isBlack).map(m => key(m, (whites.indexOf(m - 1) + 1) * kw - bw / 2 + 2, 3, bw, bh, 1)).join('') + '</svg>';
     for (const m in this.marks) this.key(m)?.classList.add(this.marks[m]);
-    if (this.el.scrollWidth > this.el.clientWidth + 4 && !this.el.nextElementSibling?.matches('.slide')) this.el.insertAdjacentHTML('afterend', '<p class="slide">Slide the keyboard sideways for more keys.</p>');
+    this.addStrip(whites, all);
     if (first) this.el.scrollLeft = (this.el.scrollWidth - this.el.clientWidth) / 2;
+  }
+  addStrip(whites, all) { // a small map of the whole keyboard; drag the red frame to move along it
+    this.strip?.remove(); this.strip = null;
+    if (this.el.scrollWidth <= this.el.clientWidth + 4) return;
+    const s = this.strip = document.createElement('div'), n = whites.length; s.className = 'strip'; s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = `<svg viewBox="0 0 ${n * 10} 24" preserveAspectRatio="none">${S(rect(0, 1, n * 10, 22), 'wfill', { w: 1.5, a: .4 })}${S(whites.slice(1).map((_, i) => `M${i * 10 + 10} 1L${i * 10 + 10} 23`).join(''), 'ink', { w: .8, a: .3 })}${S(all.filter(isBlack).map(m => { const x = (whites.indexOf(m - 1) + 1) * 10; return `M${x} 3L${x} 12`; }).join(''), 'ink', { w: 5, a: .3 })}</svg><i></i>`;
+    const go = e => { const r = s.getBoundingClientRect(); this.el.scrollLeft = (e.clientX - r.left) / r.width * this.el.scrollWidth - this.el.clientWidth / 2; };
+    s.addEventListener('pointerdown', e => { s.setPointerCapture(e.pointerId); go(e); });
+    s.addEventListener('pointermove', e => { if (s.hasPointerCapture(e.pointerId)) go(e); });
+    this.el.before(s); this.window();
+  }
+  window() {
+    const f = this.strip?.lastChild; if (!f) return;
+    f.style.left = this.el.scrollLeft / this.el.scrollWidth * 100 + '%'; f.style.width = this.el.clientWidth / this.el.scrollWidth * 100 + '%';
   }
   key(m) { return this.el.querySelector(`.key[data-m="${m}"]`); }
   mark(m, cls) { this.marks[m] = cls; const k = this.key(m); k?.classList.remove('lit', 'bad'); k?.classList.add(cls); }
